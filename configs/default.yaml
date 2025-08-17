@@ -1,0 +1,121 @@
+experiment_name: "f1tenth_ppo_refactor"    # Name for results folder
+seed: 42                                # Random seed for reproducibility
+total_timesteps: 3000000                # Reduced from 1M to 200K as you requested earlier
+
+env:
+  env_id: "f1tenth_gym:f1tenth-v0"      
+  map_path: "/home/mlab/shyryn/f1tenth_gym/f1tenth_gym/maps/Spielberg/Spielberg_map.yaml"
+  n_envs: 1                        # Number of agents in the environment
+  use_subproc: false                    # Use subprocesses for parallel environments
+  max_episode_steps: 4000              # Max steps per episode
+  domain_randomization: false           # Toggle domain randomization
+  sensor_noise:
+    lidar: 0.0                      # Gaussian noise for LiDAR readings (fractional)
+    speed: 0.0                      # Gaussian noise for speed sensor
+  randomization_ranges:
+    mu: [1.0, 1.0]     # Surface friction coefficient
+    C_Sf: [5.0, 5.0]   # Front cornering stiffness
+    C_Sr: [5.0, 5.0]   # Rear cornering stiffness
+    m: [3.5, 3.5]      # Vehicle mass
+    I: [0.05, 0.05]    # Vehicle moment of inertia
+  multi_agent: false                       # Enable multi-agent mode
+  render_mode: null #"human"    # make sure you also add this key
+
+# --------------------------
+# Model configuration
+# --------------------------
+model:
+  # Select your model type; options might include: bilstm, mlp, transformer, etc.
+  type: "mlp"
+ 
+  action_dim: 2                     # e.g. steering & throttle
+
+  # Parameters for different model types:
+  
+  bilstm:
+    # For BiLSTM, set the number of hidden units per direction and layers
+    hidden_dim: 128          # Hidden units per LSTM cell
+    num_layers: 2                # Number of stacked LSTM layers
+    bidirectional: true           # Whether to use bidirectional LSTMs
+    sequence_length: 32        # Adjust this - shorter sequences may help stabilize training
+    lstm_dropout: 0.1          # Add dropout to prevent overfitting
+    reset_hidden_interval: 64  # Reset hidden states periodically during training
+
+  mlp:
+    # For an MLP-based policy, declare the hidden layers and activation function
+    hidden_layers: [128, 64]      # List of units per hidden layer
+    activation: "relu"            # Activation function
+    mlp_net_arch: [256, 256]  # Network architecture for MLP policy
+
+  transformer:
+    # For transformer-style architectures
+    n_heads: 4
+    n_layers: 2
+    embed_dim: 64
+
+# --------------------------
+# Observation Settings
+# --------------------------
+observations:
+  include_velocity: true           # Include vehicle speed in observation vector
+  lidar:
+    enabled: true
+    downsample: false              # E.g., false=1080 beams, true might reduce to 108 beams
+  stack_frames: 1        # MLP gets single frames
+
+# --------------------------
+# Algorithm Settings
+# --------------------------
+algorithm:
+  type: "ppo"
+  total_timesteps: 2000000
+  gamma: 0.99
+  gae_lambda: 0.95
+
+  ppo:
+    learning_rate: 3e-4
+    clip: 0.1
+    epochs: 4
+    batch_size: 64
+    rollout_steps: 4096
+    max_grad_norm: 0.3
+    entropy_coef: 0.0
+  
+  # Muesli-specific settings (if you choose that algorithm; adjust as needed)
+  muesli:
+    clip: 0.2
+    entropy_coef: 0.01
+    # Add additional parameters if required by your Muesli implementation
+
+# --------------------------
+# Logging and Output
+# --------------------------
+logging:
+  save_interval: 10000             # Save checkpoint every N timesteps
+  tensorboard_log: "results/f1tenth_experiment/tensorboard"
+  wandb:
+    enabled: true
+    project: "f1tenth-rl"
+    run_name: "experiment-test"
+
+policy_type: "mlp"  # Options: "mlp", "bilstm", etc.
+
+# Add to your /home/mlab/shyryn/sb3/configs/default.yaml
+
+# BiLSTM-specific training improvements
+bilstm_training:
+  # Enable enhanced reward shaping specifically for BiLSTM
+  enhanced_rewards: true
+  
+  # Layer normalization for LSTM (helps prevent state drift)
+  use_layer_norm: true
+  
+  # Improved gradient flow settings
+  gradient_clip_norm: 0.3
+  
+  # Temporal settings
+  backprop_through_time: 32  # Number of time steps for BPTT
+  
+  # Extra training stability options
+  use_gated_attention: true  # Use attention mechanism with LSTM
+  reset_hidden_on_done: true  # Reset LSTM state on episode completion
