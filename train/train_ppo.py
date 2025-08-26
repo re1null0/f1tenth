@@ -78,7 +78,7 @@ def main(config_path, override_policy_type=None, override_exp_name=None):
         cfg,
         n_envs=cfg["env"].get("n_envs", 1),
         use_subproc=cfg["env"].get("use_subproc", False),
-        norm_obs=False,
+        norm_obs=True,
         norm_reward=False
         )
     max_steps = int(cfg["env"].get("max_episode_steps", 1000))

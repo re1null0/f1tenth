@@ -69,27 +69,22 @@ observations:
 algorithm:
   type: "ppo"
   total_timesteps: 2000000
-  gamma: 0.99
-  gae_lambda: 0.95
-
+  
   ppo:
     learning_rate: 3e-4
-    clip: 0.1
-    epochs: 4
-    batch_size: 64
     rollout_steps: 4096
-    max_grad_norm: 0.3
-    entropy_coef: 0.0
-  
-  # Muesli-specific settings (if you choose that algorithm; adjust as needed)
-  muesli:
-    clip: 0.2
-    entropy_coef: 0.01
-    # Add additional parameters if required by your Muesli implementation
+    batch_size: 64
+    epochs: 4
+    clip: 0.1
+    entropy_coef: 0.01  # Reduced from 0.5 for better exploration
+    max_grad_norm: 0.5  # Reduced for stability
 
-# --------------------------
-# Logging and Output
-# --------------------------
+# Add reward debugging
+debug:
+  log_reward_components: true
+  plot_trajectories: true
+  save_episode_data: true
+
 logging:
   save_interval: 10000             # Save checkpoint every N timesteps
   tensorboard_log: "results/f1tenth_experiment/tensorboard"

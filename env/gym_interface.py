@@ -253,37 +253,42 @@ class F110EnvWrapper(gym.Env):
         collision = bool(obs.get("collision", False))
 
         # 5) compute penalties
-        # acceleration
-        linear_acceleration = 0.0
+        # Fix action interpretation - actual_action is [throttle, steer] after swap
+        throttle_value = actual_action[0, 0]  # This is throttle, not steering!
+        steer_value = actual_action[0, 1]     # This is steering
+    
+        # 5) compute penalties correctly
+        throttle_change_penalty = 0.0
+        steering_change_penalty = 0.0
+    
         if self.last_linear_velocity is not None:
             linear_acceleration = abs(linear_velocity - self.last_linear_velocity) / self.timestep
-        # steering‐speed
-        steering_speed_punishment = 0.0
+            throttle_change_penalty = -linear_acceleration * 0.1  # Negative penalty
+    
         if self.last_steering_angle is not None:
-            steering_speed_punishment = abs(actual_action[0,0] - self.last_steering_angle) / self.timestep
-
-        # 6) compute reward terms
-        progress_reward           = (frenet_arc_length - self.last_frenet_arc_length) if self.last_frenet_arc_length is not None else 0.0
-        safety_distance_reward    = 0.5 - abs(frenet_lateral_offset)
-        # linear_velocity_reward    = abs(linear_velocity) - 1.0
-        V=5.0
-        linear_velocity_reward = np.tanh(abs(linear_velocity)/V)  
-
-        collision_punishment      = -1.0 if collision else 0.0
-
-        # 7) single‐agent total reward
+            steering_change = abs(steer_value - self.last_steering_angle) / self.timestep
+            steering_change_penalty = -steering_change * 0.05  # Negative penalty
+    
+        # 6) compute reward terms with better collision penalty
+        progress_reward = (frenet_arc_length - self.last_frenet_arc_length) if self.last_frenet_arc_length is not None else 0.0
+        safety_distance_reward = 0.5 - abs(frenet_lateral_offset)
+        linear_velocity_reward = np.tanh(abs(linear_velocity)/5.0)  
+        collision_punishment = -100.0 if collision else 0.0  # Much higher penalty!
+    
+        # 7) total reward with corrected components
         reward = (
-            progress_reward        * 20.0 +
-            safety_distance_reward *  0.0 +
-            linear_velocity_reward *  1.0 +
-            collision_punishment    *50.0 +
-            steering_speed_punishment* 0.05
+            progress_reward * 20.0 +
+            safety_distance_reward * 0.0 +
+            linear_velocity_reward * 1.0 +
+            collision_punishment +           # -100 instead of -50
+            throttle_change_penalty +        # Renamed and fixed
+            steering_change_penalty          # Actually penalize steering changes
         )
-
-        # 8) update history
+    
+        # 8) update history with correct values
         self.last_frenet_arc_length = frenet_arc_length
-        self.last_linear_velocity   = linear_velocity
-        self.last_steering_angle    = float(actual_action[0,0])
+        self.last_linear_velocity = linear_velocity
+        self.last_steering_angle = steer_value  # Track actual steering, not throttle!
 
         # 9) flatten and return
         flat_obs = self._flatten(obs)
@@ -335,6 +340,26 @@ class F110EnvWrapper(gym.Env):
         """
         return self.env.render()
     
+class DebugRewardWrapper(gym.Wrapper):
+    def __init__(self, env):
+        super().__init__(env)
+        self.reward_history = []
+        
+    def step(self, action):
+        obs, reward, done, truncated, info = self.env.step(action)
+        
+        # Log detailed reward breakdown
+        if hasattr(self.env, 'last_reward_components'):
+            components = self.env.last_reward_components
+            print(f"Step {self.env.current_step}:")
+            print(f"  Progress: {components.get('progress', 0):.3f}")
+            print(f"  Velocity: {components.get('velocity', 0):.3f}")
+            print(f"  Collision: {components.get('collision', 0):.3f}")
+            print(f"  Steering: {components.get('steering', 0):.3f}")
+            print(f"  Total: {reward:.3f}")
+            
+        return obs, reward, done, truncated, info
+
 def make_f1tenth_env(config, n_envs=1, use_subproc=True, norm_obs=True, norm_reward=True,render_mode=None):
     env_cfg = config.get("env", {})
     def make_env(rank):

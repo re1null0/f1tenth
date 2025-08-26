@@ -192,32 +192,45 @@ def run_evaluation_episode(eval_env, model, seed=None, render=False):
         eval_env.render()
 
     episode_start = True
-    lstm_states  = None
-    done         = False
-    steps        = 0
+    lstm_states = None
+    done = False
+    steps = 0
     total_reward = 0.0
-    start_time   = time.time()
+    start_time = time.time()
 
-    # grab raw observer
+    # Fix: Better way to find the F110EnvWrapper with observer
     raw_wrapper = eval_env
+    
+    # Unwrap VecNormalize if present
     if hasattr(raw_wrapper, "venv"):
         raw_wrapper = raw_wrapper.venv
-    raw_wrapper = raw_wrapper.envs[0]
-    observer = raw_wrapper.observer
+    
+    # Unwrap to get to the actual environment list
+    if hasattr(raw_wrapper, "envs"):
+        raw_wrapper = raw_wrapper.envs[0]
+    
+    # Now unwrap gym wrappers (TimeLimit, RecordEpisodeStatistics, etc.)
+    while hasattr(raw_wrapper, "env") and not hasattr(raw_wrapper, "observer"):
+        raw_wrapper = raw_wrapper.env
+    
+    # Verify we found the observer
+    if not hasattr(raw_wrapper, "observer"):
+        print("Warning: Could not find observer. Using fallback metrics.")
+        observer = None
+    else:
+        observer = raw_wrapper.observer
 
     while not done:
-        # 2) predict
         if hasattr(model.policy, "_initial_state"):
             action, lstm_states = model.predict(
-                obs, state=lstm_states,
+                obs, 
+                state=lstm_states,
                 episode_start=episode_start,
                 deterministic=True
             )
             episode_start = False
         else:
             action, _ = model.predict(obs, deterministic=True)
-            print("▶️  action:", action)
-
 
         # 3) step
         step_res = eval_env.step(action)
@@ -230,30 +243,41 @@ def run_evaluation_episode(eval_env, model, seed=None, render=False):
             done = terminated or truncated
         else:
             obs, reward, done, info = step_res
-            terminated, truncated = done, False
 
-        # 4) pull raw dict for logging
-        raw_dict = observer.observe()["agent_0"]
-        speed         = float(raw_dict["std_state"][2])
-        lateral_error = float(raw_dict.get("frenet_pose", [0,0,0])[1])
-        collision     = bool(raw_dict["collision"])
+        # 4) pull raw dict for logging (with fallback)
+        if observer is not None:
+            try:
+                raw_dict = observer.observe()["agent_0"]
+                speed = float(raw_dict["std_state"][2])
+                lateral_error = float(raw_dict.get("frenet_pose", [0,0,0])[1])
+                collision = bool(raw_dict["collision"])
+            except Exception as e:
+                print(f"Warning: Error accessing observer data: {e}")
+                speed = 0.0
+                lateral_error = 0.0
+                collision = False
+        else:
+            # Fallback: use info or default values
+            speed = info.get("speed", 0.0)
+            lateral_error = info.get("lateral_error", 0.0)
+            collision = info.get("collision", False)
 
         # 5) accumulate & log
-        steps       += 1
-        total_reward+= float(reward)
+        steps += 1
+        total_reward += float(reward)
         wandb.log({
-            "step/in_episode":   steps,
-            "step/speed":        speed,
-            "step/lateral_error":lateral_error,
-            "step/collision":    int(collision),
-            "step/reward":       float(reward),
+            "step/in_episode": steps,
+            "step/speed": speed,
+            "step/lateral_error": lateral_error,
+            "step/collision": int(collision),
+            "step/reward": float(reward),
         })
 
     elapsed = time.time() - start_time
     return {
         "reward": total_reward,
-        "steps":  steps,
-        "time":   elapsed,
+        "steps": steps,
+        "time": elapsed,
     }
 
 
